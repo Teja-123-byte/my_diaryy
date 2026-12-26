@@ -23,12 +23,3 @@ export const CATEGORY_STYLES: Record<
   personal: { label: "Personal", chip: "bg-butter/30 text-butter border border-butter/40",             tint: "bg-butter/20",   emoji: "🌱" },
   general:  { label: "General",  chip: "bg-sky/30 text-sky border border-sky/40",                      tint: "bg-sky/20",      emoji: "📝" },
 };
-
-export const TASKS_SEED: Task[] = [
-  { id: "t1", title: "Finish DBMS chapter 4 notes", category: "study",    time: "10:00 AM", emoji: "📚", done: false, reminderAt: "" },
-  { id: "t2", title: "Morning yoga & water 💧",       category: "health",   time: "07:30 AM", emoji: "💪", done: true,  reminderAt: "" },
-  { id: "t3", title: "Call grandma 💌",               category: "social",   time: "06:00 PM", emoji: "🫶", done: false, reminderAt: "" },
-  { id: "t4", title: "Journal 3 wins of the day",    category: "personal", time: "09:30 PM", emoji: "🌱", done: false, reminderAt: "" },
-  { id: "t5", title: "Solve 2 LeetCode mediums",     category: "study",    time: "04:00 PM", emoji: "📚", done: false, reminderAt: "" },
-  { id: "t6", title: "Reply to mentor email",        category: "general",  time: "Anytime",  emoji: "📝", done: true,  reminderAt: "" },
-];

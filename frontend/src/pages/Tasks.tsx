@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Plus, Check, Bell, Pencil, Trash2, X, Clock } from "lucide-react";
-import { CATEGORY_STYLES, TASKS_SEED, type Task, type TaskCategory } from "@/lib/mock";
+import { CATEGORY_STYLES, type Task, type TaskCategory } from "@/lib/mock";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { socket } from "@/socket";
 import { toast } from "@/hooks/use-toast";
 import { format, formatDistanceToNow, isPast } from "date-fns";
 import { getDailySummary, getLocalDateKey, recordDailyActivity } from "@/lib/daily";
+import { loadTasks, TASKS_STORAGE_KEY } from "@/lib/tasks";
 
 const FILTERS = [
   { key: "all", label: "All" },
@@ -18,16 +19,6 @@ const FILTERS = [
 
 type Filter = typeof FILTERS[number]["key"];
 
-const STORAGE_KEY = "dreamline:tasks";
-
-function loadTasks(): Task[] {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) return JSON.parse(raw);
-  } catch {}
-  return TASKS_SEED;
-}
-
 export default function Tasks() {
   const [tasks, setTasks] = useState<Task[]>(loadTasks);
   const [filter, setFilter] = useState<Filter>("all");
@@ -37,11 +28,15 @@ export default function Tasks() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editDraft, setEditDraft] = useState<Partial<Task>>({});
   const [streak, setStreak] = useState<number | null>(null);
+  const [dailyStorage, setDailyStorage] = useState<"server" | "device" | null>(null);
 
   useEffect(() => {
     const userId = localStorage.getItem("dreamline:name") || "friend";
     getDailySummary(userId, getLocalDateKey())
-      .then((summary) => setStreak(summary.streak))
+      .then((summary) => {
+        setStreak(summary.streak);
+        setDailyStorage(summary.storage);
+      })
       .catch((error: unknown) => toast({
         title: "Streak unavailable",
         description: error instanceof Error ? error.message : "Please try again later.",
@@ -51,7 +46,7 @@ export default function Tasks() {
 
   // Persist
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(tasks));
+    localStorage.setItem(TASKS_STORAGE_KEY, JSON.stringify(tasks));
   }, [tasks]);
 
   // Browser notification permission
@@ -127,7 +122,10 @@ export default function Tasks() {
     if (next) {
       const userId = localStorage.getItem("dreamline:name") || "friend";
       recordDailyActivity(userId, getLocalDateKey())
-        .then(setStreak)
+        .then((summary) => {
+          setStreak(summary.streak);
+          setDailyStorage(summary.storage);
+        })
         .catch((error: unknown) => toast({
           title: "Streak could not be updated",
           description: error instanceof Error ? error.message : "Please try again later.",
@@ -200,10 +198,14 @@ export default function Tasks() {
               daily quests
             </span>
             <h1 className="mt-3 font-display text-6xl font-bold sm:text-7xl">
-              {remaining === 0 ? "All clear ✨" : <>{remaining} left to <span className="text-gradient">crush.</span></>}
+              {total === 0
+                ? "Start your day."
+                : remaining === 0
+                  ? "All clear ✨"
+                  : <>{remaining} left to <span className="text-gradient">crush.</span></>}
             </h1>
             <p className="mt-2 text-muted-foreground">
-              {done} done · {remaining} remaining · {pct}% of today
+              {total === 0 ? "Create a quest to track your progress." : `${done} done · ${remaining} remaining · ${pct}% of today`}
             </p>
           </div>
           <div className="flex flex-col items-center gap-2 sm:items-end">
@@ -221,6 +223,11 @@ export default function Tasks() {
             className="h-full rounded-full bg-gradient-primary shadow-glow"
           />
         </div>
+        {dailyStorage === "device" && (
+          <p className="relative mt-2 text-xs text-muted-foreground" role="status">
+            Streak data is saved on this device only and is not synced to the server.
+          </p>
+        )}
 
         <div className="relative mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
           {[

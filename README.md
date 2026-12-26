@@ -93,7 +93,7 @@ Allowed file types include images, PDFs, and common document formats.
 - `POST /daily/:userId/activity` - Record a completed task for a date (`{ "date": "YYYY-MM-DD" }`)
 - `POST /upload` - Upload a file; emits `file-shared` to the target room
 
-Daily mood and activity records are stored in MongoDB. A streak counts consecutive local calendar days with at least one completed task; the current display name is used as the user ID until real account authentication is added.
+Daily mood and activity records are stored in MongoDB when the backend is available. If it is unavailable, the browser saves them locally and labels them as device-only (not synced). A streak counts consecutive local calendar days with at least one completed task; the current display name is used as the user ID until real account authentication is added.
 
 ## Socket Events
 

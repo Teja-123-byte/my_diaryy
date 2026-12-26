@@ -3,9 +3,10 @@ import { motion } from "framer-motion";
 import { Link, useNavigate } from "react-router-dom";
 import { ArrowRight, Flame, Sparkles, MessageCircle, Video, Plus, Moon, Users } from "lucide-react";
 import StreakRing from "@/components/StreakRing";
-import { CATEGORY_STYLES, TASKS_SEED, type Task } from "@/lib/mock";
+import { CATEGORY_STYLES, type Task } from "@/lib/mock";
 import { getDailySummary, getLocalDateKey, MOOD_OPTIONS, recordDailyActivity, saveDailyMood, type Mood } from "@/lib/daily";
 import { requestRoomCreation } from "@/lib/rooms";
+import { loadTasks, TASKS_STORAGE_KEY } from "@/lib/tasks";
 import { socket } from "@/socket";
 import { toast } from "@/hooks/use-toast";
 
@@ -20,9 +21,10 @@ const greet = () => {
 
 export default function Dashboard() {
   const navigate = useNavigate();
-  const [tasks, setTasks] = useState<Task[]>(TASKS_SEED);
+  const [tasks, setTasks] = useState<Task[]>(loadTasks);
   const username = typeof window !== "undefined" ? localStorage.getItem("dreamline:name") || "friend" : "friend";
   const [streak, setStreak] = useState<number | null>(null);
+  const [dailyStorage, setDailyStorage] = useState<"server" | "device" | null>(null);
   const [mood, setMood] = useState<Mood | null>(null);
   const [savingMood, setSavingMood] = useState(false);
   const [creatingRoom, setCreatingRoom] = useState(false);
@@ -34,6 +36,7 @@ export default function Dashboard() {
         if (!active) return;
         setStreak(summary.streak);
         setMood(summary.mood);
+        setDailyStorage(summary.storage);
       })
       .catch((error: unknown) => {
         if (active) {
@@ -46,6 +49,10 @@ export default function Dashboard() {
       });
     return () => { active = false; };
   }, [username]);
+
+  useEffect(() => {
+    localStorage.setItem(TASKS_STORAGE_KEY, JSON.stringify(tasks));
+  }, [tasks]);
 
   useEffect(() => {
     if (!socket.connected) socket.connect();
@@ -75,7 +82,10 @@ export default function Dashboard() {
     socket.emit("update-task", { taskId: id, completed: next });
     if (next) {
       recordDailyActivity(username, getLocalDateKey())
-        .then(setStreak)
+        .then((summary) => {
+          setStreak(summary.streak);
+          setDailyStorage(summary.storage);
+        })
         .catch((error: unknown) => toast({
           title: "Streak could not be updated",
           description: error instanceof Error ? error.message : "Please try again later.",
@@ -136,7 +146,9 @@ export default function Dashboard() {
             {greet()}, <span className="text-gradient">{username}.</span>
           </h1>
           <p className="relative mt-3 max-w-lg text-muted-foreground">
-            You're {done}/{tasks.length} tasks in. Tiny wins stack into beautiful weeks — keep going. 🌷
+            {tasks.length === 0
+              ? "Add your first quest to start tracking today's progress."
+              : `You're ${done}/${tasks.length} tasks in. Tiny wins stack into beautiful weeks — keep going. 🌷`}
           </p>
 
           <div className="relative mt-6 flex flex-wrap items-center gap-3">
@@ -154,7 +166,7 @@ export default function Dashboard() {
               <Video className="h-4 w-4" /> {creatingRoom ? "Connecting…" : "Start a room"}
             </button>
             <span className="ml-auto inline-flex items-center gap-2 rounded-full bg-butter/30 px-3 py-1.5 text-sm font-bold text-butter border border-butter/40">
-              <Flame className="h-4 w-4" /> {streak === null ? "Streak unavailable" : `${streak} day streak`}
+              <Flame className="h-4 w-4" /> {streak === null ? "Loading streak…" : `${streak} day streak`}
             </span>
           </div>
         </motion.div>
@@ -167,7 +179,11 @@ export default function Dashboard() {
         >
           <StreakRing done={done} total={tasks.length} />
           <p className="text-center text-sm text-muted-foreground">
-            {done === tasks.length ? "All done — go celebrate! 🎉" : `${tasks.length - done} more to crush today.`}
+            {tasks.length === 0
+              ? "Add a quest to start your daily progress."
+              : done === tasks.length
+                ? "All done — go celebrate! 🎉"
+                : `${tasks.length - done} more to crush today.`}
           </p>
         </motion.div>
       </section>
@@ -182,8 +198,14 @@ export default function Dashboard() {
           <Link to="/tasks" className="text-sm font-bold text-primary hover:underline">See all →</Link>
         </div>
 
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {tasks.slice(0, 6).map((t, i) => {
+        {tasks.length === 0 ? (
+          <div className="glass rounded-3xl p-8 text-center text-muted-foreground">
+            No quests yet.{" "}
+            <Link to="/tasks" className="font-bold text-primary hover:underline">Add your first quest</Link>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {tasks.slice(0, 6).map((t, i) => {
             const style = CATEGORY_STYLES[t.category] || CATEGORY_STYLES.general;
             const isDone = t.done || t.completed;
             return (
@@ -217,8 +239,9 @@ export default function Dashboard() {
                 </div>
               </motion.button>
             );
-          })}
-        </div>
+            })}
+          </div>
+        )}
       </section>
 
       {/* Study together + mood */}
@@ -270,7 +293,11 @@ export default function Dashboard() {
             ))}
           </div>
           <p className="mt-2 text-xs text-muted-foreground" aria-live="polite">
-            {mood ? "Your mood is saved for today." : "Your check-in will be saved for today."}
+            {dailyStorage === "device"
+              ? "Saved on this device only; the server is unavailable."
+              : mood
+                ? "Your mood is saved for today."
+                : "Your check-in will be saved for today."}
           </p>
           <button
             onClick={() => navigate("/tasks")}
@@ -280,6 +307,11 @@ export default function Dashboard() {
           </button>
         </div>
       </section>
+      {dailyStorage === "device" && (
+        <p className="text-center text-xs text-muted-foreground" role="status">
+          Daily data is saved on this device only and is not synced to the server.
+        </p>
+      )}
     </div>
   );
 }

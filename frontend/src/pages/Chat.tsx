@@ -3,6 +3,8 @@ import { useNavigate } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { socket, SERVER_URL } from "@/socket";
 import { ArrowLeft, Send, Paperclip, Video, Users, Smile, Sparkles, Hash } from "lucide-react";
+import { toast } from "@/hooks/use-toast";
+import { requestRoomCreation } from "@/lib/rooms";
 
 interface ChatMsg {
   username: string;
@@ -24,6 +26,7 @@ export default function Chat() {
   const [usersInRoom, setUsersInRoom] = useState<any[]>([]);
   const [file, setFile] = useState<File | null>(null);
   const [showEmoji, setShowEmoji] = useState(false);
+  const [creatingRoom, setCreatingRoom] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -71,24 +74,24 @@ export default function Chat() {
     setJoined(true);
   };
 
-  const createRoom = () => {
-    socket.connect();
-    socket.emit("create-room", { username });
-    socket.once("room-created", ({ roomId: id }: any) => {
+  const createRoom = async () => {
+    if (creatingRoom) return;
+    setCreatingRoom(true);
+    try {
+      const id = await requestRoomCreation(socket, username);
       setRoomId(id);
       localStorage.setItem("dreamline:name", username);
       socket.emit("join-room", { roomId: id, username });
       setJoined(true);
-    });
-    // ✅ Fallback if server doesn't support create-room event
-    setTimeout(() => {
-      if (!joined) {
-        const id = Math.random().toString(36).slice(2, 10);
-        setRoomId(id);
-        socket.emit("join-room", { roomId: id, username });
-        setJoined(true);
-      }
-    }, 1200);
+    } catch (error) {
+      toast({
+        title: "Could not create room",
+        description: error instanceof Error ? error.message : "Please try again later.",
+        variant: "destructive",
+      });
+    } finally {
+      setCreatingRoom(false);
+    }
   };
 
   const sendMessage = () => {
@@ -162,9 +165,10 @@ export default function Chat() {
             </button>
             <button
               onClick={createRoom}
-              className="w-full rounded-2xl glass py-4 font-bold hover:-translate-y-0.5 transition-transform"
+              disabled={creatingRoom}
+              className="w-full rounded-2xl glass py-4 font-bold transition-transform hover:-translate-y-0.5 disabled:cursor-wait disabled:opacity-60"
             >
-              ✨ Create new room
+              {creatingRoom ? "Connecting…" : "✨ Create new room"}
             </button>
           </div>
         </motion.div>

@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
 import { motion } from "framer-motion";
 import { Link, useNavigate } from "react-router-dom";
-import { ArrowRight, Flame, Sparkles, MessageCircle, Video, Plus, Moon } from "lucide-react";
+import { ArrowRight, Flame, Sparkles, MessageCircle, Video, Plus, Moon, Users } from "lucide-react";
 import StreakRing from "@/components/StreakRing";
 import { CATEGORY_STYLES, TASKS_SEED, type Task } from "@/lib/mock";
+import { getDailySummary, getLocalDateKey, MOOD_OPTIONS, recordDailyActivity, saveDailyMood, type Mood } from "@/lib/daily";
+import { requestRoomCreation } from "@/lib/rooms";
 import { socket } from "@/socket";
 import { toast } from "@/hooks/use-toast";
 
@@ -20,6 +22,30 @@ export default function Dashboard() {
   const navigate = useNavigate();
   const [tasks, setTasks] = useState<Task[]>(TASKS_SEED);
   const username = typeof window !== "undefined" ? localStorage.getItem("dreamline:name") || "friend" : "friend";
+  const [streak, setStreak] = useState<number | null>(null);
+  const [mood, setMood] = useState<Mood | null>(null);
+  const [savingMood, setSavingMood] = useState(false);
+  const [creatingRoom, setCreatingRoom] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    getDailySummary(username, getLocalDateKey())
+      .then((summary) => {
+        if (!active) return;
+        setStreak(summary.streak);
+        setMood(summary.mood);
+      })
+      .catch((error: unknown) => {
+        if (active) {
+          toast({
+            title: "Daily summary unavailable",
+            description: error instanceof Error ? error.message : "Please try again later.",
+            variant: "destructive",
+          });
+        }
+      });
+    return () => { active = false; };
+  }, [username]);
 
   useEffect(() => {
     if (!socket.connected) socket.connect();
@@ -44,29 +70,53 @@ export default function Dashboard() {
 
   const toggleTask = (t: Task) => {
     const id = t._id || t.id;
-    setTasks((prev) => prev.map((x) => ((x._id || x.id) === id ? { ...x, done: !(x.done || x.completed), completed: !(x.done || x.completed) } : x)));
-    socket.emit("update-task", { taskId: id, completed: !(t.done || t.completed) });
+    const next = !(t.done || t.completed);
+    setTasks((prev) => prev.map((x) => ((x._id || x.id) === id ? { ...x, done: next, completed: next } : x)));
+    socket.emit("update-task", { taskId: id, completed: next });
+    if (next) {
+      recordDailyActivity(username, getLocalDateKey())
+        .then(setStreak)
+        .catch((error: unknown) => toast({
+          title: "Streak could not be updated",
+          description: error instanceof Error ? error.message : "Please try again later.",
+          variant: "destructive",
+        }));
+    }
   };
 
-  const startRoom = () => {
-    socket.connect();
-    socket.emit("create-room", { username });
-    socket.once("room-created", ({ roomId }: any) => {
-      navigate(`/call?roomId=${roomId}`);
-    });
-    // local fallback so it works without backend
-    setTimeout(() => {
-      const fallback = Math.random().toString(36).slice(2, 10);
-      navigate(`/call?roomId=${fallback}`);
-    }, 1200);
+  const startRoom = async () => {
+    if (creatingRoom) return;
+    setCreatingRoom(true);
+    try {
+      const roomId = await requestRoomCreation(socket, username);
+      navigate(`/call?roomId=${encodeURIComponent(roomId)}`);
+    } catch (error) {
+      toast({
+        title: "Could not create room",
+        description: error instanceof Error ? error.message : "Please try again later.",
+        variant: "destructive",
+      });
+    } finally {
+      setCreatingRoom(false);
+    }
   };
 
-  const friends = [
-    { name: "Aanya", emoji: "🌷", status: "Studying DSA", color: "bg-pink/30" },
-    { name: "Kabir", emoji: "🎧", status: "Deep work", color: "bg-lavender/30" },
-    { name: "Mira", emoji: "☕", status: "On break", color: "bg-butter/30" },
-    { name: "Riya", emoji: "📖", status: "Reading", color: "bg-mint/30" },
-  ];
+  const selectMood = async (selected: Mood) => {
+    setSavingMood(true);
+    try {
+      await saveDailyMood(username, getLocalDateKey(), selected);
+      setMood(selected);
+      toast({ title: "Mood saved", description: "Your check-in is saved for today." });
+    } catch (error) {
+      toast({
+        title: "Mood could not be saved",
+        description: error instanceof Error ? error.message : "Please try again later.",
+        variant: "destructive",
+      });
+    } finally {
+      setSavingMood(false);
+    }
+  };
 
   return (
     <div className="space-y-6">
@@ -98,12 +148,13 @@ export default function Dashboard() {
             </Link>
             <button
               onClick={startRoom}
-              className="inline-flex items-center gap-2 rounded-2xl glass px-5 py-3 text-sm font-bold hover:-translate-y-0.5 transition-all"
+              disabled={creatingRoom}
+              className="inline-flex items-center gap-2 rounded-2xl glass px-5 py-3 text-sm font-bold transition-all hover:-translate-y-0.5 disabled:cursor-wait disabled:opacity-60"
             >
-              <Video className="h-4 w-4" /> Start a room
+              <Video className="h-4 w-4" /> {creatingRoom ? "Connecting…" : "Start a room"}
             </button>
             <span className="ml-auto inline-flex items-center gap-2 rounded-full bg-butter/30 px-3 py-1.5 text-sm font-bold text-butter border border-butter/40">
-              <Flame className="h-4 w-4" /> 12 day streak
+              <Flame className="h-4 w-4" /> {streak === null ? "Streak unavailable" : `${streak} day streak`}
             </span>
           </div>
         </motion.div>
@@ -170,30 +221,29 @@ export default function Dashboard() {
         </div>
       </section>
 
-      {/* Friends + mood */}
+      {/* Study together + mood */}
       <section className="grid grid-cols-1 gap-6 lg:grid-cols-3">
         <div className="glass rounded-5xl p-6 lg:col-span-2">
           <div className="mb-4 flex items-center justify-between">
-            <h2 className="font-display text-3xl font-bold">Friends online</h2>
-            <Link to="/chat" className="inline-flex items-center gap-1 text-sm font-bold text-primary hover:underline">
-              Open chat <MessageCircle className="h-4 w-4" />
-            </Link>
+            <div className="flex items-center gap-2">
+              <Users className="h-5 w-5 text-primary" />
+              <h2 className="font-display text-3xl font-bold">Study together</h2>
+            </div>
           </div>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            {friends.map((f) => (
-              <motion.div
-                key={f.name}
-                whileHover={{ y: -4 }}
-                className="rounded-3xl glass p-4 text-center cursor-pointer"
-              >
-                <div className={`mx-auto grid h-14 w-14 place-items-center rounded-2xl ${f.color} text-2xl`}>{f.emoji}</div>
-                <div className="mt-2 font-bold">{f.name}</div>
-                <div className="text-[11px] text-muted-foreground">{f.status}</div>
-                <div className="mt-2 inline-flex items-center gap-1 text-[10px] font-bold text-mint">
-                  <span className="h-1.5 w-1.5 rounded-full bg-mint" /> online
-                </div>
-              </motion.div>
-            ))}
+          <p className="text-muted-foreground">
+            Create a room for a video study session, or join a room using its ID in chat.
+          </p>
+          <div className="mt-5 flex flex-wrap gap-3">
+            <button
+              onClick={startRoom}
+              disabled={creatingRoom}
+              className="inline-flex items-center gap-2 rounded-2xl bg-gradient-primary px-5 py-3 text-sm font-bold text-primary-foreground shadow-pop disabled:cursor-wait disabled:opacity-60"
+            >
+              <Video className="h-4 w-4" /> {creatingRoom ? "Connecting…" : "Create study room"}
+            </button>
+            <Link to="/chat" className="inline-flex items-center gap-2 rounded-2xl glass px-5 py-3 text-sm font-bold">
+              <MessageCircle className="h-4 w-4" /> Open chat
+            </Link>
           </div>
         </div>
 
@@ -203,12 +253,25 @@ export default function Dashboard() {
           </div>
           <div className="font-display text-4xl font-bold">How are you feeling?</div>
           <div className="mt-4 grid grid-cols-5 gap-2">
-            {["😴", "🥲", "😌", "😊", "🤩"].map((e) => (
-              <button key={e} className="aspect-square rounded-2xl bg-muted/40 text-3xl transition-all hover:bg-gradient-primary hover:scale-110">
-                {e}
+            {MOOD_OPTIONS.map(({ value, label }) => (
+              <button
+                key={value}
+                type="button"
+                aria-label={label}
+                aria-pressed={mood === value}
+                disabled={savingMood}
+                onClick={() => selectMood(value)}
+                className={`aspect-square rounded-2xl text-3xl transition-all hover:scale-110 disabled:cursor-wait disabled:opacity-60 ${
+                  mood === value ? "bg-gradient-primary ring-2 ring-primary" : "bg-muted/40 hover:bg-gradient-primary"
+                }`}
+              >
+                {value}
               </button>
             ))}
           </div>
+          <p className="mt-2 text-xs text-muted-foreground" aria-live="polite">
+            {mood ? "Your mood is saved for today." : "Your check-in will be saved for today."}
+          </p>
           <button
             onClick={() => navigate("/tasks")}
             className="mt-5 inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-primary px-4 py-3 text-sm font-bold text-primary-foreground shadow-pop"

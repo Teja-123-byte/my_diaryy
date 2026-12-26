@@ -88,7 +88,12 @@ Allowed file types include images, PDFs, and common document formats.
 ## API Endpoints
 
 - `GET /tasks/:userId` - Fetch tasks for a given user
+- `GET /daily/:userId?date=YYYY-MM-DD` - Fetch that day's mood and current completion streak
+- `PUT /daily/:userId/mood` - Save a mood for a date (`{ "date": "YYYY-MM-DD", "mood": "😊" }`)
+- `POST /daily/:userId/activity` - Record a completed task for a date (`{ "date": "YYYY-MM-DD" }`)
 - `POST /upload` - Upload a file; emits `file-shared` to the target room
+
+Daily mood and activity records are stored in MongoDB. A streak counts consecutive local calendar days with at least one completed task; the current display name is used as the user ID until real account authentication is added.
 
 ## Socket Events
 

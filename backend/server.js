@@ -18,6 +18,7 @@ const { upload, uploadDir } = require('./config/upload');
 // ───── Route imports ─────
 const tasksRoutes = require('./routes/tasks');
 const uploadRoutes = require('./routes/upload');
+const dailyRoutes = require('./routes/daily');
 
 // ───── Socket and utility imports ─────
 const { registerSocketHandlers } = require('./sockets/handlers');
@@ -42,6 +43,7 @@ connectDB();
 // ───── Routes ─────
 app.use('/', tasksRoutes);
 app.use('/', uploadRoutes);
+app.use('/', dailyRoutes);
 
 // ───── Socket.IO connection ─────
 io.on('connection', (socket) => {

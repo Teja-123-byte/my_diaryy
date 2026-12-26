@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { socket } from "@/socket";
 import { toast } from "@/hooks/use-toast";
 import { format, formatDistanceToNow, isPast } from "date-fns";
+import { getDailySummary, getLocalDateKey, recordDailyActivity } from "@/lib/daily";
 
 const FILTERS = [
   { key: "all", label: "All" },
@@ -35,6 +36,18 @@ export default function Tasks() {
   const [draftReminder, setDraftReminder] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editDraft, setEditDraft] = useState<Partial<Task>>({});
+  const [streak, setStreak] = useState<number | null>(null);
+
+  useEffect(() => {
+    const userId = localStorage.getItem("dreamline:name") || "friend";
+    getDailySummary(userId, getLocalDateKey())
+      .then((summary) => setStreak(summary.streak))
+      .catch((error: unknown) => toast({
+        title: "Streak unavailable",
+        description: error instanceof Error ? error.message : "Please try again later.",
+        variant: "destructive",
+      }));
+  }, []);
 
   // Persist
   useEffect(() => {
@@ -103,15 +116,25 @@ export default function Tasks() {
     });
   }, [tasks, filter]);
 
-  const toggle = (id: string) =>
-    setTasks((ts) =>
-      ts.map((t) => {
-        if ((t._id || t.id) !== id) return t;
-        const next = !(t.done || t.completed);
-        socket.emit("update-task", { taskId: id, completed: next });
-        return { ...t, done: next, completed: next };
-      })
-    );
+  const toggle = (id: string) => {
+    const task = tasks.find((item) => (item._id || item.id) === id);
+    if (!task) return;
+    const next = !(task.done || task.completed);
+    setTasks((current) => current.map((item) =>
+      (item._id || item.id) === id ? { ...item, done: next, completed: next } : item
+    ));
+    socket.emit("update-task", { taskId: id, completed: next });
+    if (next) {
+      const userId = localStorage.getItem("dreamline:name") || "friend";
+      recordDailyActivity(userId, getLocalDateKey())
+        .then(setStreak)
+        .catch((error: unknown) => toast({
+          title: "Streak could not be updated",
+          description: error instanceof Error ? error.message : "Please try again later.",
+          variant: "destructive",
+        }));
+    }
+  };
 
   const add = () => {
     if (!draft.trim()) return;
@@ -204,7 +227,7 @@ export default function Tasks() {
             { label: "Total", value: total, tint: "bg-lavender/20 text-lavender border-lavender/40" },
             { label: "Done", value: done, tint: "bg-mint/20 text-mint border-mint/40" },
             { label: "Left", value: remaining, tint: "bg-pink/20 text-pink border-pink/40" },
-            { label: "Streak", value: "12d", tint: "bg-butter/20 text-butter border-butter/40" },
+            { label: "Streak", value: streak === null ? "—" : `${streak}d`, tint: "bg-butter/20 text-butter border-butter/40" },
           ].map((s) => (
             <div key={s.label} className={`rounded-2xl border p-4 ${s.tint}`}>
               <div className="font-display text-4xl font-bold leading-none">{s.value}</div>
